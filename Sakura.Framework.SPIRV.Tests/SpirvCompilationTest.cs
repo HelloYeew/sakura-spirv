@@ -3,6 +3,7 @@
 
 using System;
 using System.Text;
+using System.Threading.Tasks;
 using NUnit.Framework;
 
 namespace Sakura.Framework.SPIRV.Tests;
@@ -238,6 +239,35 @@ something maybe kuromi kuromi kuromi
         Console.WriteLine($"Round-trip: vert={result.VertexShader.Length}b, frag={result.FragmentShader.Length}b");
     }
 
+    /// <summary>
+    /// Every compile shares one native compiler, so several threads compiling at once, one of them a shader that fails, have to
+    /// get what each would alone.
+    /// </summary>
+    [Test]
+    public void GlslToSpirv_FromSeveralThreadsAtOnce_MatchesOneAtATime()
+    {
+        byte[] expectedVertex = compileToSpirv(uniform_vert, ShaderStages.Vertex);
+        byte[] expectedFragment = compileToSpirv(uniform_frag, ShaderStages.Fragment);
+
+        Parallel.For(0, 64, i =>
+        {
+            switch (i % 3)
+            {
+                case 0:
+                    Assert.That(compileToSpirv(uniform_vert, ShaderStages.Vertex), Is.EqualTo(expectedVertex));
+                    break;
+
+                case 1:
+                    Assert.That(compileToSpirv(uniform_frag, ShaderStages.Fragment), Is.EqualTo(expectedFragment));
+                    break;
+
+                default:
+                    Assert.Throws<SpirvCompilationException>(() => compileToSpirv(invalid_glsl, ShaderStages.Fragment));
+                    break;
+            }
+        });
+    }
+
     #endregion
 
     #region Macros
@@ -459,6 +489,14 @@ void main() {
     #endregion
 
     #region Helpers
+
+    /// <summary>
+    /// Compiles one optimized shader to SPIR-V.
+    /// </summary>
+    private static byte[] compileToSpirv(string source, ShaderStages stage)
+    {
+        return SpirvCompilation.CompileGlslToSpirv(source, "parallel", stage, new GlslCompileOptions()).SpirvBytes;
+    }
 
     private static VertexFragmentCompilationResult compileVertexFragment(string vert, string frag, CrossCompileTarget target, CrossCompileOptions? options = null)
     {

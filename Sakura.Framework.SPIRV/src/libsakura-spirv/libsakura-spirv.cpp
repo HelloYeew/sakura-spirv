@@ -615,14 +615,23 @@ void WriteToFile(const std::string &path, const std::string &text)
     outFile.close();
 }
 
+// The compiler every compile goes through, made at the first and never freed. glslang keeps its tables of built-in
+// functions only while a compiler exists, so one made for each compile built them again each time, most of the cost of
+// a small shader. shaderc allows compiles from several threads at once on one compiler. Left to the system at exit
+// rather than destroyed, since another thread may still be compiling then.
+const shaderc::Compiler &SharedCompiler()
+{
+    static const shaderc::Compiler *compiler = new shaderc::Compiler();
+    return *compiler;
+}
+
 CompilationResult *CompileGLSLToSPIRV(
     const std::string sourceText,
     shaderc_shader_kind kind,
     std::string fileName,
     const shaderc::CompileOptions &options)
 {
-    shaderc::Compiler compiler;
-    shaderc::SpvCompilationResult result = compiler.CompileGlslToSpv(sourceText, kind, fileName.c_str(), options);
+    shaderc::SpvCompilationResult result = SharedCompiler().CompileGlslToSpv(sourceText, kind, fileName.c_str(), options);
 
     if (result.GetCompilationStatus() != shaderc_compilation_status_success)
     {
